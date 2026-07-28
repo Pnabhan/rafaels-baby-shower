@@ -37,4 +37,15 @@ Each step is wrapped so a failure never blocks the sheet append. Age groups are 
 
 Two calendar events exist on Peter's calendar for the same afternoon — the guest-facing one (guest list hidden, clean description) and his private "Baby Shower @ Maggiano's" planning event containing venue-contact/budget notes. Never attach guests to the planning event.
 
-The Guest Tracker tab is intentionally never written to by `doPost` — reconciliation from RSVP Responses into the tracker (phone → col D, RSVP Status → I, Attending → J, Follow-up? → P, Notes → Q) is assisted: flag partial headcounts and name ambiguities rather than guessing.
+The Guest Tracker tab is intentionally never written to by `doPost` — reconciliation from RSVP Responses into the tracker (phone → col D, RSVP Status → I, Attending → J, Follow-up? → P, Notes → Q) is assisted: flag partial headcounts and name ambiguities rather than guessing. Guests who RSVP but aren't on the list get appended as new rows above the VENDORS / STAFF section. Only `doPost` and the Summary Dashboard depend on the sheet's structure; the dashboard recomputes from cols I–N automatically.
+
+### Editing the tracker reliably
+
+Preferred: write a temp function into the Apps Script editor (`monaco.editor.getModels()[0].setValue(...)`), pick it in the function dropdown, Run, then delete it. It matches rows by name rather than row number, which survives row inserts.
+
+The editor intermittently fails to load for long stretches (`monaco is not defined`, `readyState: "interactive"` forever). Falling back to driving the Sheets UI works only with these rules, each learned by corrupting a cell:
+
+- **Focus the name box with Ctrl+J**, never by clicking its coordinates — the click lands on the menu-search box and keystrokes silently vanish or land in whatever cell was selected.
+- **After every navigation, read back `document.getElementById('t-name-box').value` before typing.** Google swallows navigation while the grid is still initializing.
+- **Never put tab characters in a typed string** to move across columns — they get committed as literal text inside one cell (`"Yes\tY"`).
+- **Verify final state with Drive `read_file_content` on the MASTER file id** — it returns every tab as markdown. A `gviz/tq?tqx=out:csv` fetch from a docs.google.com tab also works, but its output is sometimes DLP-blocked.
