@@ -65,7 +65,14 @@ Always verify with Drive `read_file_content` on the MASTER file id — it return
 
 ## Seating plan
 
-Table assignments live in a published artifact (a standalone HTML file in the session scratchpad, republished to the same URL on each change) and are mirrored into each tracker row's Notes as `SEATED: Table N`. Peter iterates on it verbally and in bursts, often mid-turn.
+There are **two** seating artifacts, and the split is deliberate — never merge them:
+
+| | Audience | Contains |
+|---|---|---|
+| `seating-plan.html` | Peter and the venue | Headcounts, chairs vs. baby seats, allergies, flex seats, who hasn't replied |
+| `seating-chart-guests.html` | Guests, printed and displayed | Names and table numbers only, plus an alphabetical find-your-name index |
+
+Both are standalone HTML in the session scratchpad, each republished to its own artifact URL on change. Table assignments are also mirrored into each tracker row's Notes as `SEATED: Table N`. Peter iterates verbally and in bursts, often mid-turn, and corrects name spellings constantly — his dictation garbles them, so a correction usually applies to **both** artifacts and the tracker. After a spelling change, re-verify the guest chart's index against its table cards; they duplicate every name.
 
 Two counts matter and they differ: **meals** (everyone) and **chairs** (meals minus under-5s in high chairs or carriers). Maggiano's needs both. After any change, re-verify by parsing the file rather than trusting the running total — sum each card's `class="cnt"` values and check against its header, since headers drift silently:
 
@@ -74,3 +81,19 @@ grep -oE 'class="seats">[0-9]+|class="cnt">[0-9]+' seating-plan.html
 ```
 
 Renumbering tables is a scripted reorder, not hand edits — cross-references to table numbers live in the allergy notes, the photographer note, the chairs-by-table line, and every "if they say yes" row, and a regex over `Table (\d+)` misses bare numbers like "Table 4 or 7".
+
+### Printed chart
+
+`compose_chart.py` (session scratchpad, needs Pillow) typesets the guest list over a backdrop image and writes a 24×36in print file:
+
+```bash
+python compose_chart.py                      # mock backdrop, 150dpi proof
+python compose_chart.py backdrop.png         # real backdrop, 300dpi (7200×10800)
+python compose_chart.py backdrop.png 0.14 0.20 0.86 0.86   # custom arch box
+```
+
+The last four numbers are the text area as fractions of the image (left/top/right/bottom); type auto-scales to fill it, so it adapts to whatever arch the artwork has.
+
+**Why the split between art and type:** the backdrop is AI-generated (Gemini, prompted to match the invitation's balloon-garland/teddy-bear styling with an intentionally empty arch), but the names are real type. Image models render text as pixels and reliably mangle names like Ghnatios, Tomaszewski, Deyholos and Yaacoub — unacceptable on a printed board. Do not suggest generating the finished poster, names included, in one shot.
+
+**Do not commit the guest list to this repo.** It is public, and the chart files and `compose_chart.py` carry ~65 named private individuals. They stay in the scratchpad; that directory is session-temporary, so re-derive from the tracker rather than assuming the files survive.
