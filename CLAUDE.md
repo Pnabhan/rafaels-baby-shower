@@ -23,7 +23,7 @@ All event/user-facing content lives in `index.html`:
 
 - `CONFIG` (top of the `<script>` block) — `SCRIPT_URL` (Apps Script Web App URL) and `REGISTRY_URL` (baby registry). If `SCRIPT_URL` is empty the form shows a not-configured error instead of submitting; if `REGISTRY_URL` is empty the registry button hides itself.
 - `EVENT` — calendar event fields used to build both the Google Calendar link and the generated `.ics` download. Times are UTC (event is 1:00–4:00 PM CDT = 18:00–21:00 UTC).
-- Hero/venue markup — the human-readable date, time, and address strings are duplicated in the HTML; keep them in sync with `EVENT` when changing event details.
+- Hero/venue markup — the human-readable date, time, and address strings are duplicated in the HTML; keep them in sync with `EVENT` when changing event details. The RSVP deadline appears twice (the RSVP section and the `og:description` meta) and was moved from July 31 to **August 8, 2026**; change both together, plus the tracker's Key Dates row.
 
 ## Data flow
 
@@ -41,11 +41,36 @@ The Guest Tracker tab is intentionally never written to by `doPost` — reconcil
 
 ### Editing the tracker reliably
 
-Preferred: write a temp function into the Apps Script editor (`monaco.editor.getModels()[0].setValue(...)`), pick it in the function dropdown, Run, then delete it. It matches rows by name rather than row number, which survives row inserts.
+**Peter's data-authority rule: where the Guest Tracker and the raw RSVP form disagree, the sheet wins.** He edits rows directly with knowledge guests don't type correctly (a form said "3 adults, Manal twice"; the truth was 2 adults + daughter Ella, 6). Never silently "correct" the tracker to match a submission — ask, or keep the sheet value and flag it. The same goes for name spellings he supplies verbally: his dictation garbles them ("Alamina" = Alain Mina, "Tammy Jabber" = Kami Jaber, "Michelle" = Michel Khoury), so match against existing sheet rows rather than creating near-duplicates.
 
-The editor intermittently fails to load for long stretches (`monaco is not defined`, `readyState: "interactive"` forever). Falling back to driving the Sheets UI works only with these rules, each learned by corrupting a cell:
+Write changes as a temp function run from the Apps Script editor — match rows **by name prefix, never by row number**, since inserts shift everything:
 
-- **Focus the name box with Ctrl+J**, never by clicking its coordinates — the click lands on the menu-search box and keystrokes silently vanish or land in whatever cell was selected.
-- **After every navigation, read back `document.getElementById('t-name-box').value` before typing.** Google swallows navigation while the grid is still initializing.
-- **Never put tab characters in a typed string** to move across columns — they get committed as literal text inside one cell (`"Yes\tY"`).
-- **Verify final state with Drive `read_file_content` on the MASTER file id** — it returns every tab as markdown. A `gviz/tq?tqx=out:csv` fetch from a docs.google.com tab also works, but its output is sometimes DLP-blocked.
+```js
+const sh = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID).getSheetByName("Guest Tracker");
+const d = sh.getDataRange().getValues();
+for (var i = 0; i < d.length; i++) if (String(d[i][1]||"").indexOf("Ruth Rasras") === 0) { /* row i+1 */ }
+```
+
+Driving that editor through Chrome has three failure modes, all seen repeatedly:
+
+- **The function dropdown often won't accept a selection** — the label updates but Run still fires `doPost`. Don't fight it. Instead temporarily guard `doPost` and use the Run button as-is, then remove the guard. Guests always POST with an event object, so the live form is unaffected for the ~30s the guard exists:
+  ```js
+  function doPost(e) {
+    if (!e || !e.parameter) { return oneOffThing_(); }   // manual Run only
+  ```
+- **Ctrl+S frequently doesn't register.** Save with `document.querySelector('[aria-label="Save project to Drive"]').click()`, then poll `document.body.innerText` for `Saving…`/`Unsaved changes` before running anything.
+- **`monaco` can be undefined for hours** (`readyState: "interactive"` forever), and the browser window occasionally lands off-screen — elements report negative coordinates, screenshots fail with a `clip.scale` error, and keystrokes go nowhere. A tab reload usually clears it; `resize_window` does not.
+
+Always verify with Drive `read_file_content` on the MASTER file id — it returns every tab as markdown, including the Summary Dashboard's recomputed totals, which is the independent check that a write actually landed.
+
+## Seating plan
+
+Table assignments live in a published artifact (a standalone HTML file in the session scratchpad, republished to the same URL on each change) and are mirrored into each tracker row's Notes as `SEATED: Table N`. Peter iterates on it verbally and in bursts, often mid-turn.
+
+Two counts matter and they differ: **meals** (everyone) and **chairs** (meals minus under-5s in high chairs or carriers). Maggiano's needs both. After any change, re-verify by parsing the file rather than trusting the running total — sum each card's `class="cnt"` values and check against its header, since headers drift silently:
+
+```bash
+grep -oE 'class="seats">[0-9]+|class="cnt">[0-9]+' seating-plan.html
+```
+
+Renumbering tables is a scripted reorder, not hand edits — cross-references to table numbers live in the allergy notes, the photographer note, the chairs-by-table line, and every "if they say yes" row, and a regex over `Table (\d+)` misses bare numbers like "Table 4 or 7".
